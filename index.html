@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#181614" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="DagStem" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>DagStem — Ochtendagenda</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div>
+        <div class="brand-row">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-name">DagStem</span>
+          <span id="live-clock" class="clock-pill">--:--</span>
+        </div>
+        <h1 id="greeting-title" class="greeting-title">Goedemorgen</h1>
+        <p id="today-label" class="date-subtitle">Vandaag</p>
+      </div>
+      <div class="header-actions">
+        <button id="open-add-modal-btn" class="icon-btn" type="button" title="Nieuwe taak met datum &amp; uur" aria-label="Nieuwe taak">＋</button>
+        <button id="open-settings-btn" class="icon-btn" type="button" title="Instellingen &amp; back-up" aria-label="Instellingen">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Active In-App Reminder Banner -->
+    <section id="reminder-banner" class="reminder-banner hidden" role="alert" aria-live="assertive">
+      <div class="reminder-head">
+        <span>⏰ Herinnering binnenkort</span>
+        <span id="reminder-banner-time"></span>
+      </div>
+      <p id="reminder-banner-title" class="reminder-title"></p>
+      <div class="reminder-actions">
+        <button id="reminder-ack-btn" class="btn-primary" type="button">Gezien ✓</button>
+        <button id="reminder-snooze-btn" class="btn-secondary" type="button">+10 min</button>
+        <button id="reminder-done-btn" class="btn-sage" type="button">Al klaar</button>
+      </div>
+    </section>
+
+    <!-- Morning Overview Progress Card -->
+    <section class="progress-card" aria-label="Ochtendoverzicht">
+      <div class="progress-top">
+        <div>
+          <div id="progress-headline" class="progress-headline">Je dagoverzicht</div>
+          <div id="progress-sub" class="progress-sub">Alles staat 100% lokaal op je iPhone.</div>
+        </div>
+        <span id="progress-ratio" class="clock-pill">0/0</span>
+      </div>
+      <div class="progress-bar-track" aria-hidden="true">
+        <div id="progress-bar-fill" class="progress-bar-fill"></div>
+      </div>
+      <div class="progress-actions">
+        <button id="export-view-ics-btn" class="btn-pill" type="button">📅 Zet in Apple Agenda (.ics)</button>
+        <button id="sim-reminder-btn" class="btn-pill" type="button">🔔 Test melding</button>
+      </div>
+    </section>
+
+    <!-- Tabs: Vandaag / Morgen / Komende dagen -->
+    <nav class="tab-bar" role="tablist" aria-label="Dagweergave">
+      <button id="tab-today" class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="today">
+        Vandaag <span id="badge-today" class="tab-badge">0</span>
+      </button>
+      <button id="tab-tomorrow" class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="tomorrow">
+        Morgen <span id="badge-tomorrow" class="tab-badge">0</span>
+      </button>
+      <button id="tab-upcoming" class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="upcoming">
+        Komend <span id="badge-upcoming" class="tab-badge">0</span>
+      </button>
+    </nav>
+
+    <!-- Main Dynamic Task View -->
+    <main id="tasks-container" class="section-block" aria-live="polite"></main>
+  </div>
+
+  <!-- Sticky Bottom Quick-Add Bar (Voice + Text) -->
+  <div class="fab-bar">
+    <div id="parse-preview" class="parse-preview hidden" aria-live="polite"></div>
+    <div class="fab-inner">
+      <button id="mic-btn" class="mic-fab" type="button" aria-label="Spreek taak in" title="Spreek in (Vlaams/NL)">🎤</button>
+      <label for="quick-input" class="sr-only">Voeg een taak toe</label>
+      <input
+        id="quick-input"
+        class="quick-input"
+        type="text"
+        autocomplete="off"
+        placeholder="Bv. Morgen om 10u dokter bellen..."
+      />
+      <button id="quick-add-btn" class="add-fab" type="button">Voeg toe</button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Add / Edit Task Modal -->
+  <div id="task-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="task-modal-title">Taak toevoegen</h3>
+        <button id="task-modal-close" class="mini-icon-btn" type="button" aria-label="Sluiten">✕</button>
+      </div>
+      <form id="task-form" class="section-block">
+        <input id="task-id-input" type="hidden" />
+        <label class="field-label">
+          <span>Wat moet je doen?</span>
+          <input id="task-title-input" type="text" required maxlength="180" placeholder="Bv. Dokter bellen" />
+        </label>
+        <div class="field-grid">
+          <label class="field-label">
+            <span>Datum</span>
+            <input id="task-date-input" type="date" required />
+          </label>
+          <label class="field-label">
+            <span>Uur (optioneel)</span>
+            <input id="task-time-input" type="time" />
+          </label>
+        </div>
+        <label class="field-label">
+          <span>Herinnering vooraf</span>
+          <select id="task-reminder-input">
+            <option value="5">5 minuten vooraf</option>
+            <option value="10" selected>10 minuten vooraf</option>
+            <option value="15">15 minuten vooraf</option>
+            <option value="30">30 minuten vooraf</option>
+            <option value="60">1 uur vooraf</option>
+          </select>
+        </label>
+        <label class="checkbox-row">
+          <input id="task-repeat-input" type="checkbox" />
+          <span>Elke dag herhalen (vaste ochtend/dagtaak)</span>
+        </label>
+        <div class="modal-footer">
+          <button id="task-clear-time-btn" class="btn-text" type="button">Uur wissen</button>
+          <div class="modal-footer-right">
+            <button id="task-cancel-btn" class="btn-secondary" type="button">Annuleren</button>
+            <button class="btn-primary" type="submit">Opslaan</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings & Backup Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settings-title">Instellingen &amp; Back-up</h3>
+        <button id="settings-close-btn" class="mini-icon-btn" type="button" aria-label="Sluiten">✕</button>
+      </div>
+      <p class="section-hint" style="margin:0;">
+        Al je taken worden <strong>100% lokaal op deze iPhone</strong> bewaard. Er gaat niets naar een server of cloud.
+      </p>
+      <label class="field-label">
+        <span>Spraakherkenning taal</span>
+        <select id="settings-lang">
+          <option value="nl-BE">Vlaams (nl-BE)</option>
+          <option value="nl-NL">Nederlands (nl-NL)</option>
+        </select>
+      </label>
+      <div class="section-block">
+        <button id="export-all-ics-btn" class="btn-secondary" type="button">📅 Exporteer alle geplande taken (.ics)</button>
+        <button id="backup-json-btn" class="btn-secondary" type="button">💾 Download back-up (.json)</button>
+        <label class="btn-secondary" style="cursor:pointer;">
+          📂 Herstel back-up (.json)
+          <input id="restore-json-input" type="file" accept="application/json" class="sr-only" />
+        </label>
+        <button id="clear-done-btn" class="btn-text" type="button">Afgeronde eenmalige taken wissen</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./parser.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
