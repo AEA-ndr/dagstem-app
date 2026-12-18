@@ -57,17 +57,29 @@
     return addDays(toDateKey(nowDate), diff);
   }
 
-  function normalizeHour(hour, daypartHint) {
+  function normalizeHour(hour, minute, daypartHint, isToday, nowDate) {
     let h = hour;
+    const m = Number.isFinite(minute) ? minute : 0;
     if (daypartHint === "evening" && h >= 1 && h <= 11) {
       h += 12;
     } else if (daypartHint === "afternoon" && h >= 1 && h <= 7) {
       h += 12;
     } else if (daypartHint === "morning" && h === 12) {
       h = 0;
-    } else if (!daypartHint && h >= 1 && h <= 6) {
-      // Pragmatic daytime heuristic for spoken Dutch ("om 4 uur" -> 16:00)
-      h += 12;
+    } else if (!daypartHint && h >= 1 && h <= 11) {
+      if (isToday && nowDate instanceof Date) {
+        const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
+        const amMins = h * 60 + m;
+        const pmMins = (h + 12) * 60 + m;
+        if (amMins <= nowMins && pmMins > nowMins) {
+          h += 12;
+        } else if (h >= 1 && h <= 6) {
+          h += 12;
+        }
+      } else if (h >= 1 && h <= 6) {
+        // Pragmatic daytime heuristic for spoken Dutch ("morgen om 4 uur" -> 16:00)
+        h += 12;
+      }
     }
     return h;
   }
@@ -136,13 +148,20 @@
         }
       }
 
+      const isToday = date === todayKey && !repeatDaily;
+
+      // Strip "straks" filler (implies later today)
+      if (/\bstraks\b/i.test(text)) {
+        text = text.replace(/\bstraks\b/i, " ");
+      }
+
       // Time expressions
       const relMin = text.match(/\bover\s+(\d+)\s*(?:minuten|minuut|min)\b/i);
       const relHr = text.match(/\bover\s+(\d+)\s*(?:uur|u)\b/i);
-      const kwartOver = text.match(/\b(?:om|rond)?\s*kwart\s+over\s+(\d{1,2})\b/i);
-      const kwartVoor = text.match(/\b(?:om|rond)?\s*kwart\s+voor\s+(\d{1,2})\b/i);
-      const halfMatch = text.match(/\b(?:om|rond)?\s*half\s+(\d{1,2})\b/i);
-      const exactMatch = text.match(/\b(?:om|rond)?\s*(\d{1,2})\s*(?:u|:|\s*uur)\s*(\d{2})?\b/i);
+      const kwartOver = text.match(/\b(?:om|rond)?\s*kwart\s+over\s+(\d{1,2})(?:\s*uur)?\b/i);
+      const kwartVoor = text.match(/\b(?:om|rond)?\s*kwart\s+voor\s+(\d{1,2})(?:\s*uur)?\b/i);
+      const halfMatch = text.match(/\b(?:om|rond)?\s*half\s+(\d{1,2})(?:\s*uur)?\b/i);
+      const exactMatch = text.match(/\b(?:om|rond)?\s*(\d{1,2})\s*(?:u|:|\s*uur)\s*(\d{2})?(?:\s*uur)?\b/i);
 
       if (relMin) {
         const target = addMinutesToDate(now, parseInt(relMin[1], 10));
@@ -155,7 +174,7 @@
         time = target.time;
         text = text.replace(relHr[0], " ");
       } else if (kwartOver) {
-        const h = normalizeHour(parseInt(kwartOver[1], 10), daypartHint);
+        const h = normalizeHour(parseInt(kwartOver[1], 10), 15, daypartHint, isToday, now);
         if (h >= 0 && h <= 23) {
           time = `${pad2(h)}:15`;
           text = text.replace(kwartOver[0], " ");
@@ -163,7 +182,7 @@
       } else if (kwartVoor) {
         let h = parseInt(kwartVoor[1], 10) - 1;
         if (h < 0) h = 23;
-        h = normalizeHour(h, daypartHint);
+        h = normalizeHour(h, 45, daypartHint, isToday, now);
         if (h >= 0 && h <= 23) {
           time = `${pad2(h)}:45`;
           text = text.replace(kwartVoor[0], " ");
@@ -171,7 +190,7 @@
       } else if (halfMatch) {
         let h = parseInt(halfMatch[1], 10) - 1;
         if (h < 0) h = 23;
-        h = normalizeHour(h, daypartHint);
+        h = normalizeHour(h, 30, daypartHint, isToday, now);
         if (h >= 0 && h <= 23) {
           time = `${pad2(h)}:30`;
           text = text.replace(halfMatch[0], " ");
@@ -179,7 +198,7 @@
       } else if (exactMatch) {
         const rawH = parseInt(exactMatch[1], 10);
         const m = exactMatch[2] ? parseInt(exactMatch[2], 10) : 0;
-        const h = normalizeHour(rawH, daypartHint);
+        const h = normalizeHour(rawH, m, daypartHint, isToday, now);
         if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
           time = `${pad2(h)}:${pad2(m)}`;
           text = text.replace(exactMatch[0], " ");
