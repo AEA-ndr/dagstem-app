@@ -168,6 +168,19 @@
         </select>
       </label>
       <div class="section-block">
+        <div id="sync-status-box" class="sync-box">
+          <div class="sync-box-title">📅 Apple Agenda sync (100% lokaal)</div>
+          <div id="last-sync-label" class="section-hint">Nog niet gesynct via Apple Opdrachten.</div>
+          <p class="section-hint" style="margin:4px 0 0;">
+            Gebruik de Apple Opdracht met URL:
+            <code>https://aea-ndr.github.io/dagstem-app/#sync=...</code>
+            (data blijft 100% op je iPhone).
+          </p>
+        </div>
+        <label class="btn-secondary" style="cursor:pointer;">
+          📥 Importeer agenda-bestand (.ics)
+          <input id="import-ics-input" type="file" accept=".ics,text/calendar" class="sr-only" />
+        </label>
         <button id="export-all-ics-btn" class="btn-secondary" type="button">📅 Exporteer alle geplande taken (.ics)</button>
         <button id="backup-json-btn" class="btn-secondary" type="button">💾 Download back-up (.json)</button>
         <label class="btn-secondary" style="cursor:pointer;">

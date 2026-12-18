@@ -242,6 +242,7 @@
             <div class="task-meta-row">
               ${t.time ? `<span class="time-chip">${t.time}</span>` : ""}
               ${t.repeatDaily ? `<span class="repeat-chip">🔁 Elke dag</span>` : ""}
+              ${t.source === "calendar" ? `<span class="cal-chip">📅 Agenda</span>` : ""}
             </div>
             <p class="task-title ${t._done ? "done" : ""}">${escapeHtml(t.title)}</p>
             ${
@@ -768,6 +769,111 @@
     showToast(`${before - tasks.length} afgeronde taken gewist`);
   });
 
+  // --- Calendar Sync (#sync= from Apple Shortcuts) & .ics Import ---
+  const lastSyncLabelEl = document.getElementById("last-sync-label");
+
+  function updateLastSyncLabel() {
+    if (!lastSyncLabelEl) return;
+    if (prefs.lastCalendarSync) {
+      lastSyncLabelEl.textContent = `Laatste sync: ${prefs.lastCalendarSync}`;
+    } else {
+      lastSyncLabelEl.textContent = "Nog niet gesynct via Apple Opdrachten.";
+    }
+  }
+
+  function mergeCalendarEvents(incomingEvents, replaceUpcoming) {
+    const today = todayKey();
+    const existingDoneKeys = new Set(
+      tasks.filter((t) => t.source === "calendar" && t.done && t.syncKey).map((t) => t.syncKey)
+    );
+
+    if (replaceUpcoming) {
+      // Keep all manual/spoken tasks, recurring tasks, and past/completed calendar items
+      tasks = tasks.filter(
+        (t) => t.source !== "calendar" || t.done || (t.date && t.date < today)
+      );
+    }
+
+    const existingKeys = new Set(tasks.filter((t) => t.syncKey).map((t) => t.syncKey));
+    let added = 0;
+
+    for (const ev of incomingEvents) {
+      if (!ev || !ev.date || !ev.title) continue;
+      if (existingKeys.has(ev.syncKey)) continue;
+      tasks.push({
+        id: Date.now() + Math.floor(Math.random() * 100000) + added,
+        title: ev.title,
+        date: ev.date,
+        time: ev.time || "",
+        reminder: 10,
+        repeatDaily: false,
+        done: existingDoneKeys.has(ev.syncKey),
+        completedDates: [],
+        source: "calendar",
+        syncKey: ev.syncKey,
+      });
+      existingKeys.add(ev.syncKey);
+      added += 1;
+    }
+
+    const now = new Date();
+    prefs.lastCalendarSync = now.toLocaleString("nl-BE", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    savePrefs();
+    saveTasks();
+    updateLastSyncLabel();
+    render();
+    return added;
+  }
+
+  function processSyncHash() {
+    const hash = window.location.hash || "";
+    const match = hash.match(/^#sync=(.*)$/i);
+    if (!match) return;
+    try {
+      const decoded = decodeURIComponent(match[1].replace(/\+/g, " "));
+      const events = Core.parseSyncPayload(decoded);
+      const count = mergeCalendarEvents(events, true);
+      showToast(
+        events.length
+          ? `📅 ${count} agenda-${count === 1 ? "afspraak" : "afspraken"} gesynct ✓`
+          : "📅 Agenda gesynct (geen komende afspraken gevonden)."
+      );
+    } catch (_) {
+      showToast("Kon agenda-sync niet lezen.");
+    }
+    try {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (_) {}
+  }
+
+  window.addEventListener("hashchange", processSyncHash);
+
+  const importIcsInput = document.getElementById("import-ics-input");
+  if (importIcsInput) {
+    importIcsInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const events = Core.parseIcsContent(String(reader.result || ""));
+        const added = mergeCalendarEvents(events, false);
+        settingsModalEl.classList.add("hidden");
+        showToast(
+          added
+            ? `📅 ${added} ${added === 1 ? "afspraak" : "afspraken"} geïmporteerd ✓`
+            : "Geen nieuwe afspraken gevonden in .ics-bestand."
+        );
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    });
+  }
+
   // --- Register Service Worker for Offline iPhone Support ---
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
@@ -775,6 +881,8 @@
     });
   }
 
+  updateLastSyncLabel();
+  processSyncHash();
   updateClockAndReminders();
   setInterval(updateClockAndReminders, 20000);
   render();

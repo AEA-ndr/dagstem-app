@@ -269,6 +269,90 @@
     ].join("\r\n");
   }
 
+  function parseSyncPayload(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return [];
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const events = [];
+
+    for (const line of lines) {
+      const parts = line.split("|").map((p) => p.trim());
+      let date = "";
+      let time = "";
+      let title = "";
+
+      if (parts.length >= 3) {
+        // Format: YYYY-MM-DD|HH:mm|Title  (or YYYY-MM-DD||All-day Title)
+        date = parts[0];
+        time = parts[1];
+        title = parts.slice(2).join(" | ").trim();
+      } else if (parts.length === 2) {
+        // Format: ISO-date|Title  (e.g. 2026-12-21T09:30:00+01:00|Afspraak)
+        const iso = parts[0];
+        title = parts[1];
+        const isoMatch = iso.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
+        if (isoMatch) {
+          date = isoMatch[1];
+          time = isoMatch[2] || "";
+        }
+      }
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !title) continue;
+      if (time && !/^\d{2}:\d{2}$/.test(time)) {
+        const tm = time.match(/(\d{1,2}):(\d{2})/);
+        time = tm ? `${pad2(parseInt(tm[1], 10))}:${tm[2]}` : "";
+      }
+      // Treat 00:00 all-day fallback cleanly if needed, otherwise keep exact HH:mm
+      const syncKey = `cal|${date}|${time}|${title.toLowerCase()}`;
+      events.push({ date, time, title, syncKey, source: "calendar" });
+    }
+    return events;
+  }
+
+  function parseIcsContent(icsText) {
+    const unfolded = String(icsText || "").replace(/\r?\n[ \t]/g, "");
+    const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
+    const events = [];
+
+    for (const block of blocks) {
+      const body = block.split(/END:VEVENT/i)[0] || "";
+      const summaryMatch = body.match(/^SUMMARY(?:;[^:]*)?:(.+)$/im);
+      const dtStartMatch = body.match(/^DTSTART(?:;[^:]*)?:(\d{8})(?:T(\d{2})(\d{2})\d{2}(Z)?)?/im);
+      if (!summaryMatch || !dtStartMatch) continue;
+
+      const title = summaryMatch[1]
+        .replace(/\\n/g, " ")
+        .replace(/\\([,;\\])/g, "$1")
+        .trim();
+      const rawDate = dtStartMatch[1];
+      let date = `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`;
+      let time = "";
+
+      if (dtStartMatch[2] && dtStartMatch[3]) {
+        if (dtStartMatch[4] === "Z") {
+          const utcDate = new Date(
+            Date.UTC(
+              parseInt(rawDate.slice(0, 4), 10),
+              parseInt(rawDate.slice(4, 6), 10) - 1,
+              parseInt(rawDate.slice(6, 8), 10),
+              parseInt(dtStartMatch[2], 10),
+              parseInt(dtStartMatch[3], 10)
+            )
+          );
+          date = toDateKey(utcDate);
+          time = `${pad2(utcDate.getHours())}:${pad2(utcDate.getMinutes())}`;
+        } else {
+          time = `${dtStartMatch[2]}:${dtStartMatch[3]}`;
+        }
+      }
+
+      if (!title) continue;
+      const syncKey = `cal|${date}|${time}|${title.toLowerCase()}`;
+      events.push({ date, time, title, syncKey, source: "calendar" });
+    }
+    return events;
+  }
+
   return {
     pad2,
     toDateKey,
@@ -277,5 +361,7 @@
     addMinutesToTime,
     parseDutchInput,
     buildIcsContent,
+    parseSyncPayload,
+    parseIcsContent,
   };
 });

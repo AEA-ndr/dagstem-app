@@ -1,4 +1,4 @@
-const CACHE_NAME = "dagstem-pwa-v2";
+const CACHE_NAME = "dagstem-pwa-v3";
 const ASSETS = [
   "./",
   "./index.html",
